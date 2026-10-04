@@ -21,6 +21,7 @@ import matplotlib.pyplot as plt
 import time, os, sys
 from . import diff_canvas
 from PIL import Image
+import pdb
 
 
 class CanvasOptimizer:
@@ -248,8 +249,8 @@ class MultiLoss:
         for name, args in call_args.items():
             if name in self.items:
                 fn, w = self.items[name]
-                if w <= 0.0:
-                    continue
+                # if w <= 0.0:
+                #    continue
                 l = fn(*args) * w
             elif isinstance(args, torch.Tensor):
                 l = args

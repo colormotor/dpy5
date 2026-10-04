@@ -365,7 +365,7 @@ def to_batch(x, rgb=True, device=None):
             x = x[..., :3]
         if (not rgb) and x.shape[-1] > 1:
             # Conversion like PIL
-            w = torch.tensor(299 / 1000, 587 / 1000, 114 / 1000, device=x.device)
+            w = torch.tensor((299 / 1000, 587 / 1000, 114 / 1000), device=x.device)
             x = (x.float() * w).sum(dim=-1, keepdim=True)
             # x = x.float().mean(dim=-1, keepdim=True)
         if rgb and x.shape[-1] == 1:
