@@ -14,7 +14,7 @@ Processing-like API for DiffVG
 Core API
 """
 
-from fontTools.ttLib.tables.S__i_l_f import pass_attrs_fsm
+# from fontTools.ttLib.tables.S__i_l_f import pass_attrs_fsm
 
 import numbers
 import torch
@@ -23,6 +23,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 import dataclasses
 from dataclasses import dataclass
+from typing import Optional
 
 import pydiffvg
 import copy
@@ -461,6 +462,15 @@ class DiffCanvas:
         if args[0] is None:
             self._bg = None
             return
+
+        # check if user provided an image as background
+        if isinstance(args[0], Image.Image):
+            img = args[0]
+            rgb = np.array(img.convert('RGB').resize(self.width, self.height))/255    
+            self._bg = self.to(rgb)
+            return
+        
+            
 
         clr = self._get_color(*args)[:3]
         self._bg = torch.zeros(
@@ -1273,7 +1283,7 @@ class DiffCanvas:
             )
             c.color_mode("rgb", 1.0)
             if self._bg is not None and save_background:
-                c.background(*npy(self._bg_color))
+                c.background(*npy(self._bg_color)) # TODO fix me with image bg
 
         def check_degree(prim, degree):
             ctrl = npy(prim.num_control_points)
@@ -1861,4 +1871,4 @@ class ShapeGroup:
     fill_color: object = None
     stroke_color: object = None
     use_even_odd_rule: bool = False
-    shape_to_canvas: torch.Tensor | None = None
+    shape_to_canvas: Optional[torch.Tensor] = None

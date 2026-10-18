@@ -70,7 +70,7 @@ class CanvasOptimizer:
     ```
     """
 
-    def __init__(self, w, h, num_opt_steps, verbose=False):
+    def __init__(self, w, h, num_opt_steps, verbose=False, **kwargs):
         self.c = diff_canvas.DiffCanvas(w, h)
         self.w = w
         self.h = h
@@ -80,7 +80,7 @@ class CanvasOptimizer:
         self.epoch = 0
         self.num_opt_steps = num_opt_steps
         self.verbose = verbose
-        self.init(self.c)
+        self.init(self.c, **kwargs)
         self.img = self.draw(self.c)
         if self.img is None:  # If user forgets to return img
             self.img = self.c.img
