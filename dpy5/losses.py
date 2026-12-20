@@ -15,7 +15,9 @@ Some image loss functions
 """
 
 import torch
-from torchvision import transforms
+
+# from torchvision import transforms
+import torchvision.transforms.v2 as transforms
 import numpy as np
 from collections import OrderedDict
 import os, numbers
@@ -242,6 +244,115 @@ class CLIPVisualLoss(torch.nn.Module):
         total_loss = self.semantic_w * fc_loss + self.geometric_w * fm_loss
         # print('Clip total', total_loss.item())
         return total_loss
+
+
+class CLIPSemanticLoss(torch.nn.Module):
+    """CLIP loss on embeddings only (a-la CLIPDraw).
+    Target is either a text prompt (str) or an image (PIL Image / tensor).
+    """
+
+    def __init__(
+        self,
+        target,
+        clip_model="ViT-B-32",
+        num_aug=4,
+        crop_scale=0.9,
+        distortion_scale=0.5,
+        rgb=True,
+        device=None,
+        directional=False,
+    ):
+        super().__init__()
+        self.device = default_device() if device is None else device
+        self.rgb = rgb
+        self.num_aug = num_aug
+        self.directional = directional
+
+        model, preprocess, tokenizer, self.input_size = load_clip_model(
+            clip_model, self.device
+        )
+        self.model = model.eval()
+        self.tokenizer = tokenizer
+        for p in self.model.parameters():
+            p.requires_grad = False
+
+        # Resize + Normalize, no CenterCrop (it would crop sketch content)
+        self.normalize = transforms.Compose(
+            [
+                preprocess.transforms[0],
+                preprocess.transforms[-1],
+            ]
+        )
+        aug = []
+        if distortion_scale > 0:
+            aug.append(
+                transforms.RandomPerspective(
+                    fill=1, p=1.0, distortion_scale=distortion_scale
+                )
+            )
+        aug.append(
+            transforms.RandomResizedCrop(
+                self.input_size, scale=(crop_scale, crop_scale), ratio=(1.0, 1.0)
+            )
+        )
+
+        aug.append(self.clip_norm_)
+        self.augment = transforms.Compose(aug)
+
+        # ---- target: text prompt or image ----
+        self.text_target = isinstance(target, str)
+        if self.text_target:
+            with torch.no_grad():
+                emb = self.model.encode_text(self.tokenizer(target).to(self.device))[0]
+            self.register_buffer("target_emb", emb.float())
+            self.y = None
+        else:
+            self.register_buffer("y", to_batch(target, self.rgb, self.device))
+            with torch.no_grad():
+                emb = self.model.encode_image(self.normalize(self.y))[0]
+            self.register_buffer("target_emb", emb.float())
+
+        # ---- neutral baseline for the directional loss (flat gray canvas) ----
+        gray = torch.full(
+            (1, 3, self.input_size, self.input_size), 0.5, device=self.device
+        )
+        with torch.no_grad():
+            base = self.model.encode_image(self.normalize(gray))[0]
+        self.register_buffer("base_emb", base.float())
+
+    @property
+    def clip_norm_(self):
+        return transforms.Normalize(
+            (0.48145466, 0.4578275, 0.40821073), (0.26862954, 0.26130258, 0.27577711)
+        )
+
+    def forward(self, x):
+        x = to_batch(x, self.rgb, self.device)
+
+        # views: one clean + num_aug augmented; for an image target the same
+        # random crop is applied to render and target (one draw for the batch)
+        views, views_y = [self.normalize(x)], None
+        if self.y is not None:
+            views_y = [self.normalize(self.y)]
+        for _ in range(self.num_aug):
+            pair = x if self.y is None else torch.cat([x, self.y])
+            out = self.augment(pair)
+            views.append(out[:1])
+            if self.y is not None:
+                views_y.append(out[1:])
+        xs = torch.cat(views, dim=0)
+        pred = self.model.encode_image(xs).float()
+
+        if self.y is not None:  # re-encode target under the same crops
+            with torch.no_grad():
+                tgt = self.model.encode_image(torch.cat(views_y, dim=0)).float()
+        else:  # text: one embedding, shared by all views
+            tgt = self.target_emb[None].expand(pred.shape[0], -1)
+
+        if self.directional:
+            base = self.base_emb[None].expand(pred.shape[0], -1)
+            pred, tgt = pred - base, tgt - base
+        return (1 - torch.cosine_similarity(pred, tgt, dim=1)).mean()
 
 
 def load_clip_model(model_name, device):

@@ -16,6 +16,7 @@ Core API
 
 # from fontTools.ttLib.tables.S__i_l_f import pass_attrs_fsm
 
+from more_itertools import zip_broadcast
 import numbers
 import torch
 import numpy as np
@@ -466,11 +467,9 @@ class DiffCanvas:
         # check if user provided an image as background
         if isinstance(args[0], Image.Image):
             img = args[0]
-            rgb = np.array(img.convert('RGB').resize(self.width, self.height))/255    
+            rgb = np.array(img.convert("RGB").resize(self.width, self.height)) / 255
             self._bg = self.to(rgb)
             return
-        
-            
 
         clr = self._get_color(*args)[:3]
         self._bg = torch.zeros(
@@ -1273,17 +1272,17 @@ class DiffCanvas:
         return f"{name}_{id}"
 
     def to_canvas(self, c=None, save_background=True):
-        from py5canvas import Canvas
+        from py5canvas import canvas
 
         if c is None:
-            c = Canvas(
+            c = canvas.Canvas(
                 self.width,
                 self.height,
                 save_background=save_background,
             )
             c.color_mode("rgb", 1.0)
             if self._bg is not None and save_background:
-                c.background(*npy(self._bg_color)) # TODO fix me with image bg
+                c.background(*npy(self._bg_color))  # TODO fix me with image bg
 
         def check_degree(prim, degree):
             ctrl = npy(prim.num_control_points)
@@ -1293,17 +1292,24 @@ class DiffCanvas:
         for g in groups:
             c.fill(g.fill_color)
             c.stroke(g.stroke_color)
-            if len(g.shape_ids) > 1:
-                c.begin_shape()
+            shape_ids = npy(g.shape_ids)
+            # Preset stroke width for group
+            for i in shape_ids:
+                prim = primitives[i]
+                w = npy(prim.stroke_width)
+                if w is not None and w.ndim == 0:
+                    c.stroke_weight(w * 2)
+                    break
+
+            c.begin_shape()
             with c.push_matrix():
                 c.apply_matrix(npy(g.shape_to_canvas))
-                for i in npy(g.shape_ids):
+                for ind, i in enumerate(shape_ids):
                     prim = primitives[i]
                     if isinstance(prim, Path):
                         Cp = npy(prim.points)
                         w = prim.stroke_width
-                        if w is None or is_number(w):  # Fixed width
-                            c.stroke_weight(npy(w) * 2)
+                        if w is None or w.ndim == 0:  # Fixed width
                             if check_degree(prim, 3):
                                 if prim.is_closed:
                                     Cp = np.vstack([Cp, Cp[0]])
@@ -1355,8 +1361,8 @@ class DiffCanvas:
                         c.stroke_weight(prim.stroke_width * 2)
                         size = npy(prim.p_max - prim.p_min)
                         p = pi
-            if len(g.shape_ids) > 1:
-                c.end_shape()
+            # if len(g.shape_ids) > 1:
+            c.end_shape()
         return c
 
 
