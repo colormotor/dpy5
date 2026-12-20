@@ -292,7 +292,9 @@ class CLIPSemanticLoss(torch.nn.Module):
             )
         aug.append(
             transforms.RandomResizedCrop(
-                self.input_size, scale=(crop_scale, crop_scale), ratio=(1.0, 1.0)
+                self.input_size,
+                scale=(crop_scale, crop_scale),
+                ratio=(1.0, 1.0),
             )
         )
 
@@ -341,6 +343,23 @@ class CLIPSemanticLoss(torch.nn.Module):
         return (1 - torch.cosine_similarity(pred, tgt, dim=1)).mean()
 
 
+class LPIPSLoss(torch.nn.Module):
+    def __init__(self, net="alex", rgb=True, device=None):
+        super().__init__()
+        import lpips
+
+        self.rgb = rgb
+        self.device = device or default_device()
+        self.fn = lpips.LPIPS(net=net).to(self.device).eval()
+        for p in self.fn.parameters():
+            p.requires_grad = False
+
+    def forward(self, x, target):
+        x = to_batch(x, rgb=self.rgb, device=self.device)
+        y = to_batch(target, rgb=self.rgb, device=self.device)
+        return self.fn(x * 2 - 1, y * 2 - 1).mean()  # lpips expects [-1, 1]
+
+
 def load_clip_model(model_name, device):
     import open_clip
 
@@ -367,6 +386,12 @@ def load_clip_model(model_name, device):
             model_name, device=device
         )
         preloaded = True
+    elif "MobileCLIP" in model_name:
+        model_name = "hf-hub:timm/MobileCLIP2-S0-OpenCLIP"
+        model, _, preprocess = open_clip.create_model_and_transforms(
+            model_name, device=device
+        )
+        preloaded = True
     else:
         pretrained_map = {
             "ViT-H/14-quickgelu": "dfn5b",
@@ -385,7 +410,7 @@ def load_clip_model(model_name, device):
             "ViT-H-14-CLIPA": "datacomp1b",
             "ViT-H-14-378-quickgelu": "dfn5b",  # No mem
             "ViT-L-14-CLIPA-336": "datacomp1b",
-            "ViT-H-14-quickgelu": "metaclip_fullcc",  # Good, but slow
+            "ViT-H-14-quickgelu": "metaclip_fullcc",  # Good, but slow,
             "ViT-H-14-378-quickgelu": "dfn5b",
             "ViT-B-16-SigLIP-384": "webli",
             "ViT-H-14-quickgelu": "metaclip_fullcc",
@@ -395,10 +420,12 @@ def load_clip_model(model_name, device):
         }
         pretrained = pretrained_map[model_name]
     if not preloaded:
+        precision = "amp" if torch.cuda.is_available() else "fp32"
+
         model, _, preprocess = open_clip.create_model_and_transforms(
             model_name,
             pretrained=pretrained,
-            precision="amp",
+            precision=precision,  # "amp",
             weights_only=False,  # Breaks otherwise
             device=device,
         )
