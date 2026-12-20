@@ -16,8 +16,10 @@ Some image loss functions
 
 import torch
 
-# from torchvision import transforms
-import torchvision.transforms.v2 as transforms
+from torchvision import transforms
+import torch.nn.functional as F
+
+# import torchvision.transforms.v2 as transforms
 import numpy as np
 from collections import OrderedDict
 import os, numbers
@@ -260,13 +262,11 @@ class CLIPSemanticLoss(torch.nn.Module):
         distortion_scale=0.5,
         rgb=True,
         device=None,
-        directional=False,
     ):
         super().__init__()
         self.device = default_device() if device is None else device
         self.rgb = rgb
         self.num_aug = num_aug
-        self.directional = directional
 
         model, preprocess, tokenizer, self.input_size = load_clip_model(
             clip_model, self.device
@@ -312,14 +312,6 @@ class CLIPSemanticLoss(torch.nn.Module):
                 emb = self.model.encode_image(self.normalize(self.y))[0]
             self.register_buffer("target_emb", emb.float())
 
-        # ---- neutral baseline for the directional loss (flat gray canvas) ----
-        gray = torch.full(
-            (1, 3, self.input_size, self.input_size), 0.5, device=self.device
-        )
-        with torch.no_grad():
-            base = self.model.encode_image(self.normalize(gray))[0]
-        self.register_buffer("base_emb", base.float())
-
     @property
     def clip_norm_(self):
         return transforms.Normalize(
@@ -328,9 +320,6 @@ class CLIPSemanticLoss(torch.nn.Module):
 
     def forward(self, x):
         x = to_batch(x, self.rgb, self.device)
-
-        # views: one clean + num_aug augmented; for an image target the same
-        # random crop is applied to render and target (one draw for the batch)
         views, views_y = [self.normalize(x)], None
         if self.y is not None:
             views_y = [self.normalize(self.y)]
@@ -349,9 +338,6 @@ class CLIPSemanticLoss(torch.nn.Module):
         else:  # text: one embedding, shared by all views
             tgt = self.target_emb[None].expand(pred.shape[0], -1)
 
-        if self.directional:
-            base = self.base_emb[None].expand(pred.shape[0], -1)
-            pred, tgt = pred - base, tgt - base
         return (1 - torch.cosine_similarity(pred, tgt, dim=1)).mean()
 
 
@@ -426,10 +412,17 @@ def load_clip_model(model_name, device):
     return model, preprocess, tokenizer, input_size
 
 
+def model_cache_dir():
+    root = torch.hub.get_dir()
+    d = os.path.join(root, "checkpoints")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def download_file_once(url, local_path):
     import requests
 
-    local_path = os.path.expanduser(local_path)
+    local_path = os.path.join(model_cache_dir())
 
     # Check if the file already exists
     if os.path.exists(local_path):
