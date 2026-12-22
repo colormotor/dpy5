@@ -406,6 +406,7 @@ def load_clip_model(model_name, device):
         preloaded = True
     else:
         pretrained_map = {
+            "RN50": "openai",
             "ViT-H/14-quickgelu": "dfn5b",
             "ViT-B-32": "laion2b_s34b_b79k",
             "ViT-B-16-SigLIP-384": "webli",
@@ -417,7 +418,7 @@ def load_clip_model(model_name, device):
             "ViT-L-14": "laion2b_s32b_b82k",  # Good for sketches?
             "ViT-L-14-quickgelu": "metaclip_fullcc",
             "ViT-g-14": "laion2b_s34b_b88k",
-            "ViT-B-16": "datacomp_xl_s13b_b90k",
+            "ViT-B-16": "openai",  # "datacomp_xl_s13b_b90k",
             "EVA02-L-14": "merged2b_s4b_b131k",
             "ViT-H-14-CLIPA": "datacomp1b",
             "ViT-H-14-378-quickgelu": "dfn5b",  # No mem
